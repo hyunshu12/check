@@ -27,7 +27,6 @@ import { getCurrentScheduleSlot, getScheduleForWeekday, slotIdOf } from './utils
 const MOVEMENT_STORAGE_KEY = 'movementMap';
 const ROUTINE_STORAGE_KEY = 'routineMap';
 const ROUTINE_LAST_APPLIED_KEY = 'routineLastApplied';
-const ROUTINE_SUPPRESS_DATE_KEY = 'routineSuppressDate';
 const RETURN_DROP_KEY = '__present';
 const ROUTINE_FALLBACK_INTERVAL_MS = 30 * 60 * 1000;
 
@@ -57,6 +56,7 @@ const isRoutineRule = (value: unknown): value is RoutineRule => {
 export default function App() {
   const [movementMap, setMovementMap] = usePersistentState<MovementMap>(MOVEMENT_STORAGE_KEY, {});
   const [routineMap, setRoutineMap] = usePersistentState<RoutineMap>(ROUTINE_STORAGE_KEY, {});
+  const [routineVersion, setRoutineVersion] = useState(0);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const selectedStudentRef = useRef<Student | null>(null);
   useEffect(() => {
@@ -219,13 +219,9 @@ export default function App() {
 
   const handleResetMovement = useCallback(() => {
     if (!movedCount) return;
-    if (!window.confirm('모든 이동 기록을 초기화하고 오늘은 루틴 자동 적용을 멈출까요?')) return;
+    if (!window.confirm('모든 이동 기록을 초기화할까요?')) return;
     setMovementMap({});
-    try {
-      window.localStorage.setItem(ROUTINE_SUPPRESS_DATE_KEY, dateKeyOf(new Date()));
-    } catch {
-      /* ignore */
-    }
+    setRoutineVersion((v) => v + 1);
     closeModal();
   }, [closeModal, movedCount, setMovementMap]);
 
@@ -411,16 +407,8 @@ export default function App() {
       const schedule = getScheduleForWeekday(weekday);
       const slot = getCurrentScheduleSlot(schedule, now);
       const todayKey = dateKeyOf(now);
-      const suppressDate = readKey(ROUTINE_SUPPRESS_DATE_KEY);
-      if (suppressDate && suppressDate !== todayKey) {
-        try {
-          window.localStorage.removeItem(ROUTINE_SUPPRESS_DATE_KEY);
-        } catch {
-          /* ignore */
-        }
-      }
 
-      if (slot && suppressDate !== todayKey) {
+      if (slot) {
         const slotKey = `${todayKey}|${weekday}|${slotIdOf(slot)}`;
         if (lastAppliedKey !== slotKey) {
           lastAppliedKey = slotKey;
@@ -484,7 +472,8 @@ export default function App() {
       cancelled = true;
       if (timeoutId !== null) window.clearTimeout(timeoutId);
     };
-  }, [setMovementMap]);
+  // routineVersion이 바뀌면 effect 재실행 → lastAppliedKey 리셋 → 현재 슬롯 루틴 재적용
+  }, [setMovementMap, routineVersion]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
